@@ -6,14 +6,15 @@ export default function BlurText({ text, className = "", delayStep = 45 }) {
   return (
     <span className={`blur-text ${className}`.trim()}>
       {words.map((word, index) => (
-        <span
-          key={`${word}-${index}`}
-          className="blur-word"
-          style={{ animationDelay: `${index * delayStep}ms` }}
-        >
-          {word}
-          {index < words.length - 1 ? " " : ""}
-        </span>
+        <React.Fragment key={`${word}-${index}`}>
+          <span
+            className="blur-word"
+            style={{ animationDelay: `${index * delayStep}ms` }}
+          >
+            {word}
+          </span>
+          {index < words.length - 1 ? " " : null}
+        </React.Fragment>
       ))}
     </span>
   );
