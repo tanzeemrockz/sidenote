@@ -77,6 +77,11 @@ export default function App() {
     return sortEntriesChronological(filtered, sortDirection);
   }, [entries, selectedSymptom, sortDirection]);
 
+  const visibleDateRange = useMemo(
+    () => getDateRange(filteredAndSorted),
+    [filteredAndSorted]
+  );
+
   const firstMentionBySymptom = useMemo(() => {
     const map = new Map();
     for (const item of symptomSummary) {
@@ -360,8 +365,8 @@ export default function App() {
                       {filteredAndSorted.length === 0
                         ? "No entries match this view"
                         : `${pluralize(filteredAndSorted.length, "entry", "entries")}${
-                            dateRange
-                              ? ` from ${formatReadableDate(dateRange.start)} to ${formatReadableDate(dateRange.end)}`
+                            visibleDateRange
+                              ? ` from ${formatReadableDate(visibleDateRange.start)} to ${formatReadableDate(visibleDateRange.end)}`
                               : ""
                           }`}
                     </p>
