@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowUpDown, Calendar, ClipboardList, Plus, Printer, RotateCcw, Trash2 } from "lucide-react";
+import AnimatedContent from "./components/AnimatedContent.jsx";
+import BlurText from "./components/BlurText.jsx";
+import SoftAurora from "./components/SoftAurora.jsx";
+import SpotlightCard from "./components/SpotlightCard.jsx";
 import {
   INTENSITY_LEVELS,
   SAMPLE_ENTRIES,
@@ -252,142 +256,164 @@ export default function App() {
 
         {page === "landing" ? (
           <main className="landing-wrap">
-            <section className="hero-section">
-              <div className="hero-copy">
-                <h1>Remember when every symptom started before your next appointment.</h1>
-                <p className="hero-lead">
-                  SideNote is a quiet, browser-local journal for tracking medication side-effect
-                  observations over time. Log a check-in in seconds, filter any symptom to see its
-                  first logged date, and print a clean summary for your care team.
-                </p>
-                <div className="hero-cta-row">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => openJournal("timeline", "ALL")}
-                  >
-                    Open Journal
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => openJournal("log", "ALL")}
-                  >
-                    Log a Check-In
-                  </button>
-                </div>
-                <p className="hero-footnote">
-                  Stored locally in your browser. No login, no cloud sync, fictional sample data
-                  included for preview.
-                </p>
-              </div>
-
-              <div className="preview-card" aria-label="Interactive sample timeline preview">
-                <div className="preview-top">
-                  <div>
-                    <h2 className="preview-title">Interactive Timeline Preview</h2>
-                    <p className="preview-caption">Fictional sample observations</p>
-                  </div>
-                  <span className="sample-tag">Sample</span>
-                </div>
-
-                <div className="preview-chips" role="group" aria-label="Preview symptom filter">
-                  {["Nausea", "Fatigue", "Sleep change"].map((option) => (
+            <section className="hero-shell">
+              <SoftAurora />
+              <div className="hero-section">
+                <div className="hero-copy">
+                  <h1>
+                    <BlurText text="Remember when every symptom started before your next appointment." />
+                  </h1>
+                  <p className="hero-lead">
+                    SideNote is a quiet, browser-local journal for tracking medication side-effect
+                    observations over time. Log a check-in in seconds, filter any symptom to see its
+                    first logged date, and print a clean summary for your care team.
+                  </p>
+                  <div className="hero-cta-row">
                     <button
-                      key={option}
                       type="button"
-                      className="preview-chip"
-                      aria-pressed={previewSymptom === option}
-                      onClick={() => setPreviewSymptom(option)}
+                      className="btn-primary"
+                      onClick={() => openJournal("timeline", "ALL")}
                     >
-                      {option}
+                      Open Journal
                     </button>
-                  ))}
-                </div>
-
-                {previewFirstDate ? (
-                  <div className="preview-highlight">
-                    <strong>First logged {previewSymptom.toLowerCase()}</strong>
-                    <span>{formatReadableDate(previewFirstDate)}</span>
-                  </div>
-                ) : null}
-
-                <div className="preview-rows">
-                  {previewRows.slice(0, 3).map((entry, idx) => (
-                    <div
-                      key={entry.id}
-                      className={`preview-row${idx === 0 ? " is-first" : ""}`}
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => openJournal("log", "ALL")}
                     >
-                      <span className="preview-date">{formatReadableDate(entry.date)}</span>
-                      <div>
-                        <div className="entry-head">
-                          <strong>{entry.symptom}</strong>
-                          <span className="intensity-badge" data-level={entry.intensity}>
-                            {entry.intensity}
-                          </span>
-                        </div>
-                        <p className="preview-note">{entry.note}</p>
-                      </div>
-                      {idx === 0 ? <span className="first-badge">First</span> : <span />}
-                    </div>
-                  ))}
+                      Log a Check-In
+                    </button>
+                  </div>
+                  <p className="hero-footnote">
+                    Stored locally in your browser. No login, no cloud sync, fictional sample data
+                    included for preview.
+                  </p>
                 </div>
+
+                <SpotlightCard className="preview-card" spotlightColor="rgba(30, 58, 95, 0.12)">
+                  <div aria-label="Interactive sample timeline preview">
+                    <div className="preview-top">
+                      <div>
+                        <h2 className="preview-title">Interactive Timeline Preview</h2>
+                        <p className="preview-caption">Fictional sample observations</p>
+                      </div>
+                      <span className="sample-tag">Sample</span>
+                    </div>
+
+                    <div className="preview-chips" role="group" aria-label="Preview symptom filter">
+                      {["Nausea", "Fatigue", "Sleep change"].map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          className="preview-chip"
+                          aria-pressed={previewSymptom === option}
+                          onClick={() => setPreviewSymptom(option)}
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+
+                    {previewFirstDate ? (
+                      <div className="preview-highlight">
+                        <strong>First logged {previewSymptom.toLowerCase()}</strong>
+                        <span>{formatReadableDate(previewFirstDate)}</span>
+                      </div>
+                    ) : null}
+
+                    <div className="preview-rows">
+                      {previewRows.slice(0, 3).map((entry, idx) => (
+                        <div
+                          key={entry.id}
+                          className={`preview-row${idx === 0 ? " is-first" : ""}`}
+                        >
+                          <span className="preview-date">{formatReadableDate(entry.date)}</span>
+                          <div>
+                            <div className="entry-head">
+                              <strong>{entry.symptom}</strong>
+                              <span className="intensity-badge" data-level={entry.intensity}>
+                                {entry.intensity}
+                              </span>
+                            </div>
+                            <p className="preview-note">{entry.note}</p>
+                          </div>
+                          {idx === 0 ? <span className="first-badge">First</span> : <span />}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </SpotlightCard>
               </div>
             </section>
 
             <section className="workflow-band" aria-labelledby="how-heading">
               <div className="workflow-inner">
-                <h2 id="how-heading">Built around the real appointment conversation</h2>
+                <AnimatedContent>
+                  <h2 id="how-heading">Built around the real appointment conversation</h2>
+                </AnimatedContent>
                 <div className="workflow-grid">
-                  <div className="workflow-item">
-                    <h3>Capture observations fast</h3>
-                    <p>
-                      Pick a date, tap a symptom chip (or type your own), mark how strong it felt,
-                      and add a short note while it is still fresh.
-                    </p>
-                  </div>
-                  <div className="workflow-item">
-                    <h3>Find the first logged date</h3>
-                    <p>
-                      When your doctor asks when fatigue or nausea began, filter that symptom and
-                      jump straight to the earliest entry in your own notes.
-                    </p>
-                  </div>
-                  <div className="workflow-item">
-                    <h3>Bring one readable page</h3>
-                    <p>
-                      Print a clean black-and-white summary listing date ranges, symptom counts,
-                      and dated observations so nothing gets forgotten in a short visit.
-                    </p>
-                  </div>
+                  <AnimatedContent delay={0}>
+                    <SpotlightCard className="workflow-card" spotlightColor="rgba(27, 94, 70, 0.1)">
+                      <span className="workflow-step">Step 1</span>
+                      <h3>Capture observations fast</h3>
+                      <p>
+                        Pick a date, tap a symptom chip (or type your own), mark how strong it felt,
+                        and add a short note while it is still fresh.
+                      </p>
+                    </SpotlightCard>
+                  </AnimatedContent>
+                  <AnimatedContent delay={90}>
+                    <SpotlightCard className="workflow-card" spotlightColor="rgba(30, 58, 95, 0.1)">
+                      <span className="workflow-step">Step 2</span>
+                      <h3>Find the first logged date</h3>
+                      <p>
+                        When your doctor asks when fatigue or nausea began, filter that symptom and
+                        jump straight to the earliest entry in your own notes.
+                      </p>
+                    </SpotlightCard>
+                  </AnimatedContent>
+                  <AnimatedContent delay={180}>
+                    <SpotlightCard className="workflow-card" spotlightColor="rgba(140, 82, 0, 0.09)">
+                      <span className="workflow-step">Step 3</span>
+                      <h3>Bring one readable page</h3>
+                      <p>
+                        Print a clean black-and-white summary listing date ranges, symptom counts,
+                        and dated observations so nothing gets forgotten in a short visit.
+                      </p>
+                    </SpotlightCard>
+                  </AnimatedContent>
                 </div>
               </div>
             </section>
 
             <section className="privacy-section" aria-labelledby="privacy-heading">
-              <div>
-                <h2 id="privacy-heading">Private observations, no medical advice</h2>
-                <p>
-                  Every check-in stays in your browser storage. SideNote records your own dated
-                  experiences without determining causation, diagnosing conditions, or recommending
-                  medication changes. Always discuss your notes with a qualified clinician.
-                </p>
-              </div>
-              <div className="closing-card">
-                <h3>Try it with sample entries</h3>
-                <p>
-                  Explore a pre-filled multi-symptom timeline, add your own check-in, and preview
-                  the printable summary sheet.
-                </p>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  style={{ width: "100%" }}
-                  onClick={() => openJournal("timeline", "Nausea")}
-                >
-                  Open Sample Timeline
-                </button>
-              </div>
+              <AnimatedContent>
+                <div>
+                  <h2 id="privacy-heading">Private observations, no medical advice</h2>
+                  <p>
+                    Every check-in stays in your browser storage. SideNote records your own dated
+                    experiences without determining causation, diagnosing conditions, or recommending
+                    medication changes. Always discuss your notes with a qualified clinician.
+                  </p>
+                </div>
+              </AnimatedContent>
+              <AnimatedContent delay={100}>
+                <SpotlightCard className="closing-card" spotlightColor="rgba(30, 58, 95, 0.12)">
+                  <h3>Try it with sample entries</h3>
+                  <p>
+                    Explore a pre-filled multi-symptom timeline, add your own check-in, and preview
+                    the printable summary sheet.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ width: "100%" }}
+                    onClick={() => openJournal("timeline", "Nausea")}
+                  >
+                    Open Sample Timeline
+                  </button>
+                </SpotlightCard>
+              </AnimatedContent>
             </section>
           </main>
         ) : (
