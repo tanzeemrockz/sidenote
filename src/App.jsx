@@ -145,9 +145,13 @@ export default function App() {
   };
 
   const handleLoadSamples = () => {
-    setEntries(SAMPLE_ENTRIES);
+    setEntries((prev) => {
+      const existingIds = new Set(prev.map((item) => item.id));
+      const missingSamples = SAMPLE_ENTRIES.filter((sample) => !existingIds.has(sample.id));
+      return missingSamples.length > 0 ? [...prev, ...missingSamples] : prev;
+    });
     setSelectedSymptom("ALL");
-    setStatusMessage("Loaded fictional sample entries.");
+    setStatusMessage("Added fictional sample entries without replacing your notes.");
   };
 
   const handleClearAll = () => {
@@ -391,13 +395,17 @@ export default function App() {
                       All ({entries.length})
                     </button>
                     {uniqueSymptoms.map((name) => {
-                      const count = symptomSummary.find((s) => s.symptom === name)?.count ?? 0;
+                      const key = name.trim().toLowerCase();
+                      const count = symptomSummary.find((s) => s.key === key)?.count ?? 0;
+                      const isActive =
+                        selectedSymptom !== "ALL" &&
+                        selectedSymptom.trim().toLowerCase() === key;
                       return (
                         <button
-                          key={name}
+                          key={key}
                           type="button"
                           className="chip-btn"
-                          aria-pressed={selectedSymptom === name}
+                          aria-pressed={isActive}
                           onClick={() => setSelectedSymptom(name)}
                         >
                           {name} ({count})
@@ -499,28 +507,35 @@ export default function App() {
 
                 {symptomSummary.length > 0 ? (
                   <ul className="summary-list">
-                    {symptomSummary.map((item) => (
-                      <li key={item.symptom}>
-                        <button
-                          type="button"
-                          className="summary-item"
-                          aria-pressed={selectedSymptom === item.symptom}
-                          onClick={() =>
-                            setSelectedSymptom((prev) =>
-                              prev === item.symptom ? "ALL" : item.symptom
-                            )
-                          }
-                        >
-                          <span>
-                            <span className="summary-name">{item.symptom}</span>
-                            <span className="summary-first">
-                              First: {formatReadableDate(item.firstDate)}
+                    {symptomSummary.map((item) => {
+                      const isActive =
+                        selectedSymptom !== "ALL" &&
+                        selectedSymptom.trim().toLowerCase() === item.key;
+                      return (
+                        <li key={item.key}>
+                          <button
+                            type="button"
+                            className="summary-item"
+                            aria-pressed={isActive}
+                            onClick={() =>
+                              setSelectedSymptom((prev) =>
+                                prev !== "ALL" && prev.trim().toLowerCase() === item.key
+                                  ? "ALL"
+                                  : item.symptom
+                              )
+                            }
+                          >
+                            <span>
+                              <span className="summary-name">{item.symptom}</span>
+                              <span className="summary-first">
+                                First: {formatReadableDate(item.firstDate)}
+                              </span>
                             </span>
-                          </span>
-                          <span className="summary-count">{item.count}</span>
-                        </button>
-                      </li>
-                    ))}
+                            <span className="summary-count">{item.count}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : null}
 

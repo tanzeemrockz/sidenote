@@ -7,23 +7,28 @@ export function sortEntriesChronological(entries, direction = "asc") {
   });
 }
 
+function normalizeSymptomKey(symptom) {
+  return (symptom || "").trim().toLowerCase();
+}
+
 export function getUniqueSymptoms(entries) {
-  const seen = new Set();
+  const map = new Map();
   for (const entry of entries) {
-    if (entry.symptom?.trim()) {
-      seen.add(entry.symptom.trim());
+    const label = entry.symptom?.trim();
+    const key = normalizeSymptomKey(label);
+    if (key && !map.has(key)) {
+      map.set(key, label);
     }
   }
-  return Array.from(seen).sort((a, b) => a.localeCompare(b));
+  return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
 }
 
 export function filterEntriesBySymptom(entries, selectedSymptom) {
   if (!selectedSymptom || selectedSymptom === "ALL") {
     return entries;
   }
-  return entries.filter(
-    (entry) => entry.symptom.trim().toLowerCase() === selectedSymptom.trim().toLowerCase()
-  );
+  const targetKey = normalizeSymptomKey(selectedSymptom);
+  return entries.filter((entry) => normalizeSymptomKey(entry.symptom) === targetKey);
 }
 
 export function getSymptomSummary(entries) {
@@ -31,12 +36,14 @@ export function getSymptomSummary(entries) {
   const map = new Map();
 
   for (const entry of ordered) {
-    const key = entry.symptom.trim();
+    const label = entry.symptom?.trim();
+    const key = normalizeSymptomKey(label);
     if (!key) continue;
     const existing = map.get(key);
     if (!existing) {
       map.set(key, {
-        symptom: key,
+        key,
+        symptom: label,
         count: 1,
         firstDate: entry.date,
         latestDate: entry.date,
