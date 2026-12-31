@@ -1,733 +1,630 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ExternalLink, Printer, X } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ArrowUpDown, Calendar, Plus, Printer, RotateCcw, Trash2 } from "lucide-react";
+import {
+  INTENSITY_LEVELS,
+  SAMPLE_ENTRIES,
+  SYMPTOM_OPTIONS
+} from "./data/journalFixtures.js";
+import {
+  filterEntriesBySymptom,
+  formatReadableDate,
+  getDateRange,
+  getSymptomSummary,
+  getUniqueSymptoms,
+  pluralize,
+  sortEntriesChronological
+} from "./data/journalHelpers.js";
 
-const dataModules = import.meta.glob("./data/*.js", { eager: true });
+const STORAGE_KEY = "sidenote.entries.v1";
 
-const FALLBACK_SOURCES = {
-  "cdc-heat-meds": {
-    id: "cdc-heat-meds",
-    title: "Heat and Medications: Information for Clinicians",
-    org: "CDC",
-    url: "https://www.cdc.gov/heat-health/hcp/clinical-guidance/heat-and-medications-guidance-for-clinicians.html",
-    summary:
-      "Clinical guidance noting medication classes that may affect thermoregulation or hydration during periods of high heat, supporting proactive pharmacist review.",
-    reviewNote:
-      "Review prompt only. Do not alter, pause, or discontinue medications without clinician evaluation."
-  },
-  "fda-insulin-storage": {
-    id: "fda-insulin-storage",
-    title: "Information Regarding Insulin Storage and Switching Between Products in an Emergency",
-    org: "FDA",
-    url: "https://www.fda.gov/drugs/emergency-preparedness-drugs/information-regarding-insulin-storage-and-switching-between-products-emergency",
-    summary:
-      "Reference guidance for pharmacists and patients reviewing storage precautions for temperature-sensitive medications during extreme heat or power disruptions.",
-    reviewNote:
-      "Always verify the specific product label inserted by the manufacturer before counseling."
-  },
-  "who-heat-health": {
-    id: "who-heat-health",
-    title: "Heat and Health Fact Sheet",
-    org: "WHO",
-    url: "https://www.who.int/news-room/fact-sheets/detail/climate-change-heat-and-health",
-    summary:
-      "Overview of heat-health risks, vulnerable groups, and community preparedness steps recommended during heatwaves.",
-    reviewNote:
-      "General preparedness guidance for structuring patient check-in prompts."
-  }
-};
-
-const FALLBACK_SCENARIOS = [
-  {
-    scenarioId: "mild-week",
-    label: "Mild Week",
-    badge: "Sample Forecast",
-    cityLabel: "Sample District A",
-    description: "Seasonal temperatures with no active heat alert. Queue remains clear.",
-    triggerLevelsActive: [],
-    isSample: true,
-    days: [
-      { date: "2027-07-01", label: "Thu", maxC: 25, minC: 16, heatAlert: "none" },
-      { date: "2027-07-02", label: "Fri", maxC: 26, minC: 17, heatAlert: "none" },
-      { date: "2027-07-03", label: "Sat", maxC: 24, minC: 16, heatAlert: "none" },
-      { date: "2027-07-04", label: "Sun", maxC: 25, minC: 15, heatAlert: "none" },
-      { date: "2027-07-05", label: "Mon", maxC: 26, minC: 17, heatAlert: "none" },
-      { date: "2027-07-06", label: "Tue", maxC: 27, minC: 17, heatAlert: "none" },
-      { date: "2027-07-07", label: "Wed", maxC: 25, minC: 16, heatAlert: "none" }
-    ]
-  },
-  {
-    scenarioId: "heatwave-advisory",
-    label: "Heat Advisory",
-    badge: "Sample Forecast",
-    cityLabel: "Sample District A",
-    description: "Consecutive 33 to 35 C days triggering advisory-level pharmacy review tasks.",
-    triggerLevelsActive: ["advisory"],
-    isSample: true,
-    days: [
-      { date: "2027-07-01", label: "Thu", maxC: 30, minC: 20, heatAlert: "none" },
-      { date: "2027-07-02", label: "Fri", maxC: 33, minC: 22, heatAlert: "advisory" },
-      { date: "2027-07-03", label: "Sat", maxC: 34, minC: 23, heatAlert: "advisory" },
-      { date: "2027-07-04", label: "Sun", maxC: 35, minC: 23, heatAlert: "advisory" },
-      { date: "2027-07-05", label: "Mon", maxC: 33, minC: 22, heatAlert: "advisory" },
-      { date: "2027-07-06", label: "Tue", maxC: 30, minC: 20, heatAlert: "none" },
-      { date: "2027-07-07", label: "Wed", maxC: 28, minC: 19, heatAlert: "none" }
-    ]
-  },
-  {
-    scenarioId: "extreme-heat",
-    label: "Extreme Heat",
-    badge: "Sample Forecast",
-    cityLabel: "Sample District A",
-    description: "Multi-day 39 to 41 C peak triggering advisory, warning, and extreme review queues.",
-    triggerLevelsActive: ["advisory", "warning", "extreme"],
-    isSample: true,
-    days: [
-      { date: "2027-07-01", label: "Thu", maxC: 34, minC: 23, heatAlert: "advisory" },
-      { date: "2027-07-02", label: "Fri", maxC: 37, minC: 25, heatAlert: "warning" },
-      { date: "2027-07-03", label: "Sat", maxC: 40, minC: 27, heatAlert: "extreme" },
-      { date: "2027-07-04", label: "Sun", maxC: 41, minC: 28, heatAlert: "extreme" },
-      { date: "2027-07-05", label: "Mon", maxC: 39, minC: 26, heatAlert: "extreme" },
-      { date: "2027-07-06", label: "Tue", maxC: 36, minC: 24, heatAlert: "warning" },
-      { date: "2027-07-07", label: "Wed", maxC: 33, minC: 22, heatAlert: "advisory" }
-    ]
-  }
-];
-
-const FALLBACK_CASES = [
-  {
-    id: "syn-101",
-    refCode: "SYN-101",
-    patientLabel: "Case A (Synthetic)",
-    ageBand: "70+ years",
-    medication: "Diuretic class (example)",
-    category: "Fluid balance review",
-    triggerLevel: "advisory",
-    reviewPrompt: "Confirm whether the patient has a heat-week hydration check-in plan at pickup.",
-    sourceId: "cdc-heat-meds",
-    checklistItem: "Provide plain-language hydration and heat-warning check-in sheet."
-  },
-  {
-    id: "syn-102",
-    refCode: "SYN-102",
-    patientLabel: "Case B (Synthetic)",
-    ageBand: "60 to 69 years",
-    medication: "Anticholinergic class (example)",
-    category: "Thermoregulation review",
-    triggerLevel: "advisory",
-    reviewPrompt: "Review heat-safety counseling cues related to reduced heat tolerance during outdoor errands.",
-    sourceId: "cdc-heat-meds",
-    checklistItem: "Remind patient of early heat-exhaustion warning signs and local cooling options."
-  },
-  {
-    id: "syn-103",
-    refCode: "SYN-103",
-    patientLabel: "Case C (Synthetic)",
-    ageBand: "45 to 59 years",
-    medication: "Temperature-sensitive injectable (example)",
-    category: "Storage review",
-    triggerLevel: "warning",
-    reviewPrompt: "Ask whether the patient has insulated transport and backup cooling if power outages occur.",
-    sourceId: "fda-insulin-storage",
-    checklistItem: "Confirm product-label storage steps for home transit during peak afternoon heat."
-  },
-  {
-    id: "syn-104",
-    refCode: "SYN-104",
-    patientLabel: "Case D (Synthetic)",
-    ageBand: "75+ years",
-    medication: "Beta-blocker class (example)",
-    category: "Symptom awareness review",
-    triggerLevel: "warning",
-    reviewPrompt: "Flag for pharmacist check on whether caregiver contact details are current ahead of warning days.",
-    sourceId: "who-heat-health",
-    checklistItem: "Verify emergency caregiver contact and heat-check schedule."
-  },
-  {
-    id: "syn-105",
-    refCode: "SYN-105",
-    patientLabel: "Case E (Synthetic)",
-    ageBand: "65+ years",
-    medication: "Multiple heat-flagged classes (example)",
-    category: "Priority outreach review",
-    triggerLevel: "extreme",
-    reviewPrompt: "Schedule a brief pharmacist outreach call before peak extreme-heat days to review the care plan.",
-    sourceId: "cdc-heat-meds",
-    checklistItem: "Complete pre-heatwave phone check-in and confirm escalation contact."
-  },
-  {
-    id: "syn-106",
-    refCode: "SYN-106",
-    patientLabel: "Case F (Synthetic)",
-    ageBand: "Under 12 years",
-    medication: "Emergency rescue device (example)",
-    category: "Carry-storage review",
-    triggerLevel: "extreme",
-    reviewPrompt: "Remind caregiver to verify manufacturer storage notes rather than leaving devices in parked vehicles.",
-    sourceId: "who-heat-health",
-    checklistItem: "Share heat-week carry and storage reminder with caregiver."
-  }
-];
-
-function resolveDataContract() {
-  const sourcesMod = dataModules["./data/sources.js"];
-  const fixturesMod = dataModules["./data/fixtures.js"];
-  const adapterMod = dataModules["./data/forecastAdapter.js"];
-
-  const sources = sourcesMod?.SOURCES ?? FALLBACK_SOURCES;
-  const rawCases = fixturesMod?.SYNTHETIC_CASES ?? fixturesMod?.cases ?? FALLBACK_CASES;
-  const rawScenarios = fixturesMod?.SCENARIOS ?? fixturesMod?.scenarios ?? FALLBACK_SCENARIOS;
-
-  const scenarios = rawScenarios.map((s) => ({
-    scenarioId: s.scenarioId ?? s.id,
-    label: s.label ?? s.name,
-    badge: s.badge ?? "Sample Forecast",
-    cityLabel: s.cityLabel ?? "Sample District A",
-    description: s.description ?? "",
-    triggerLevelsActive: Array.isArray(s.triggerLevelsActive) ? s.triggerLevelsActive : [],
-    isSample: true,
-    days: Array.isArray(s.days) ? s.days : []
-  }));
-
-  const getForecast = (scenarioId) => {
-    if (typeof adapterMod?.getForecast === "function") {
-      const result = adapterMod.getForecast(scenarioId);
-      if (result) {
-        return {
-          scenarioId: result.scenarioId ?? result.id ?? scenarioId,
-          label: result.label ?? result.name ?? scenarioId,
-          badge: result.badge ?? "Sample Forecast",
-          cityLabel: result.cityLabel ?? "Sample District A",
-          description: result.description ?? "",
-          triggerLevelsActive: Array.isArray(result.triggerLevelsActive)
-            ? result.triggerLevelsActive
-            : [],
-          isSample: result.isSample ?? true,
-          days: Array.isArray(result.days) ? result.days : []
-        };
-      }
-    }
-    return scenarios.find((s) => s.scenarioId === scenarioId) ?? scenarios[0];
-  };
-
-  const usingExternalData = Boolean(sourcesMod && fixturesMod && adapterMod);
-  return { sources, cases: rawCases, scenarios, getForecast, usingExternalData };
+function getTodayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-const STORAGE_KEYS = {
-  scenario: "heatrx.scenarioId",
-  marked: "heatrx.markedIds"
-};
-
-function readInitialScenario(scenarios) {
+function loadInitialEntries() {
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEYS.scenario);
-    if (saved && scenarios.some((s) => s.scenarioId === saved)) {
-      return saved;
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch {
-    // Ignore storage access errors in restricted browsing contexts.
+    // Fall back to sample entries if localStorage is unavailable.
   }
-  return scenarios[0]?.scenarioId ?? "mild-week";
-}
-
-function readInitialMarked() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.marked);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? new Set(parsed) : new Set();
-  } catch {
-    return new Set();
-  }
+  return SAMPLE_ENTRIES;
 }
 
 export default function App() {
-  const { sources, cases, scenarios, getForecast, usingExternalData } = useMemo(
-    () => resolveDataContract(),
-    []
-  );
+  const [entries, setEntries] = useState(loadInitialEntries);
+  const [view, setView] = useState("timeline");
+  const [selectedSymptom, setSelectedSymptom] = useState("ALL");
+  const [sortDirection, setSortDirection] = useState("asc");
+  const [statusMessage, setStatusMessage] = useState("");
 
-  const [scenarioId, setScenarioId] = useState(() => readInitialScenario(scenarios));
-  const [markedIds, setMarkedIds] = useState(() => readInitialMarked());
-  const [filter, setFilter] = useState("all");
-  const [activeSourceId, setActiveSourceId] = useState(null);
-  const closeButtonRef = useRef(null);
-  const lastTriggerRef = useRef(null);
-
-  const forecast = useMemo(() => getForecast(scenarioId), [getForecast, scenarioId]);
-  const scenarioIndex = Math.max(
-    0,
-    scenarios.findIndex((s) => s.scenarioId === forecast.scenarioId)
-  );
-
-  const activeCases = useMemo(() => {
-    const activeLevels = new Set(forecast.triggerLevelsActive);
-    return cases.filter((c) => activeLevels.has(c.triggerLevel));
-  }, [cases, forecast.triggerLevelsActive]);
-
-  const visibleCases = useMemo(() => {
-    if (filter === "marked") {
-      return activeCases.filter((c) => markedIds.has(c.id));
-    }
-    return activeCases;
-  }, [activeCases, filter, markedIds]);
-
-  const markedActiveCases = useMemo(
-    () => activeCases.filter((c) => markedIds.has(c.id)),
-    [activeCases, markedIds]
-  );
-
-  const citedSources = useMemo(() => {
-    const ids = new Set(markedActiveCases.map((c) => c.sourceId));
-    return Array.from(ids)
-      .map((id) => sources[id])
-      .filter(Boolean);
-  }, [markedActiveCases, sources]);
-
-  const activeSource = activeSourceId ? sources[activeSourceId] ?? null : null;
+  // Form state
+  const [date, setDate] = useState(getTodayIso);
+  const [medication, setMedication] = useState("");
+  const [symptom, setSymptom] = useState("");
+  const [intensity, setIntensity] = useState("Mild");
+  const [note, setNote] = useState("");
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEYS.scenario, scenarioId);
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
     } catch {
-      // Ignore storage write errors.
+      // Ignore storage quota or access errors.
     }
-  }, [scenarioId]);
+  }, [entries]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.marked, JSON.stringify(Array.from(markedIds)));
-    } catch {
-      // Ignore storage write errors.
+    if (!statusMessage) return undefined;
+    const timer = window.setTimeout(() => setStatusMessage(""), 3200);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage]);
+
+  const hasSampleEntries = useMemo(() => entries.some((entry) => entry.isSample), [entries]);
+  const symptomSummary = useMemo(() => getSymptomSummary(entries), [entries]);
+  const uniqueSymptoms = useMemo(() => getUniqueSymptoms(entries), [entries]);
+  const dateRange = useMemo(() => getDateRange(entries), [entries]);
+
+  const filteredAndSorted = useMemo(() => {
+    const filtered = filterEntriesBySymptom(entries, selectedSymptom);
+    return sortEntriesChronological(filtered, sortDirection);
+  }, [entries, selectedSymptom, sortDirection]);
+
+  const firstMentionBySymptom = useMemo(() => {
+    const map = new Map();
+    for (const item of symptomSummary) {
+      map.set(item.symptom.toLowerCase(), item.firstEntryId);
     }
-  }, [markedIds]);
+    return map;
+  }, [symptomSummary]);
 
-  useEffect(() => {
-    if (!activeSourceId) return undefined;
+  const activeSummary = useMemo(() => {
+    if (selectedSymptom === "ALL") return null;
+    return symptomSummary.find(
+      (item) => item.symptom.toLowerCase() === selectedSymptom.toLowerCase()
+    ) ?? null;
+  }, [symptomSummary, selectedSymptom]);
 
-    closeButtonRef.current?.focus();
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    const cleanedSymptom = symptom.trim();
+    if (!date) {
+      setFormError("Choose a date for this check-in.");
+      return;
+    }
+    if (!cleanedSymptom) {
+      setFormError("Pick a symptom or type what you noticed.");
+      return;
+    }
 
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") {
-        setActiveSourceId(null);
-        lastTriggerRef.current?.focus();
-      }
+    const newEntry = {
+      id: `entry-${Date.now()}`,
+      date,
+      medication: medication.trim(),
+      symptom: cleanedSymptom,
+      intensity,
+      note: note.trim(),
+      isSample: false
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSourceId]);
+    setEntries((prev) => [...prev, newEntry]);
+    setMedication("");
+    setSymptom("");
+    setIntensity("Mild");
+    setNote("");
+    setFormError("");
+    setSelectedSymptom("ALL");
+    setView("timeline");
+    setStatusMessage(`Saved ${cleanedSymptom} check-in for ${formatReadableDate(date)}.`);
+  };
 
-  const toggleMark = (caseId) => {
-    setMarkedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(caseId)) {
-        next.delete(caseId);
-      } else {
-        next.add(caseId);
+  const handleDelete = (entryId) => {
+    setEntries((prev) => {
+      const next = prev.filter((item) => item.id !== entryId);
+      const remainingSymptoms = getUniqueSymptoms(next);
+      if (
+        selectedSymptom !== "ALL" &&
+        !remainingSymptoms.some((s) => s.toLowerCase() === selectedSymptom.toLowerCase())
+      ) {
+        setSelectedSymptom("ALL");
       }
       return next;
     });
   };
 
-  const clearMarked = () => {
-    setMarkedIds(new Set());
+  const handleLoadSamples = () => {
+    setEntries(SAMPLE_ENTRIES);
+    setSelectedSymptom("ALL");
+    setStatusMessage("Loaded fictional sample entries.");
   };
 
-  const openSource = (sourceId, event) => {
-    lastTriggerRef.current = event.currentTarget;
-    setActiveSourceId(sourceId);
+  const handleClearAll = () => {
+    setEntries([]);
+    setSelectedSymptom("ALL");
+    setStatusMessage("Cleared all entries from this browser.");
   };
 
-  const closeSource = () => {
-    setActiveSourceId(null);
-    lastTriggerRef.current?.focus();
+  const toggleSort = () => {
+    setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
   };
 
   const handlePrint = () => {
     window.print();
   };
 
-  const maxTempScale = 44;
-  const minTempScale = 16;
-
   return (
     <>
       <div className="app-shell no-print">
         <header className="site-header">
           <div className="brand-block">
-            <h1>HeatRx</h1>
+            <h1>SideNote</h1>
             <p className="brand-subtitle">
-              Pre-heatwave pharmacist review queue and follow-up checklist
+              Log medication side-effect observations over time and share a dated timeline at your
+              next appointment.
             </p>
           </div>
+
           <div className="header-actions">
-            <span className="sample-disclosure">
-              {usingExternalData
-                ? "Sample forecast (synthetic cases)"
-                : "Preview data (synthetic cases)"}
-            </span>
+            {hasSampleEntries ? (
+              <span className="sample-tag">Contains fictional sample entries</span>
+            ) : null}
             <button
               type="button"
               className="btn-primary"
               onClick={handlePrint}
-              disabled={markedActiveCases.length === 0}
-              aria-describedby={markedActiveCases.length === 0 ? "print-hint" : undefined}
+              disabled={entries.length === 0}
+              aria-describedby={entries.length === 0 ? "print-disabled-note" : undefined}
             >
               <Printer size={16} aria-hidden="true" />
-              Print Checklist ({markedActiveCases.length})
+              Print Summary
             </button>
-            {markedActiveCases.length === 0 ? (
-              <span id="print-hint" className="sr-only">
-                Mark at least one active case to enable printing.
+            {entries.length === 0 ? (
+              <span id="print-disabled-note" className="sr-only">
+                Log at least one check-in to print a care-team summary.
               </span>
             ) : null}
           </div>
         </header>
 
         <main>
-          <section className="forecast-section" aria-labelledby="forecast-heading">
-            <div className="forecast-top">
-              <div>
-                <h2 id="forecast-heading" className="section-label">
-                  7-Day Forecast: {forecast.cityLabel}
-                </h2>
-                <p className="forecast-meta">{forecast.description}</p>
-              </div>
-
-              <div
-                className="scenario-switcher"
-                role="group"
-                aria-label="Sample forecast scenarios"
+          <div className="view-bar">
+            <div className="view-switcher" role="group" aria-label="Workspace view">
+              <span
+                className="view-glider"
+                aria-hidden="true"
+                style={{ transform: view === "log" ? "translateX(100%)" : "translateX(0)" }}
+              />
+              <button
+                type="button"
+                className="view-btn"
+                aria-pressed={view === "timeline"}
+                onClick={() => setView("timeline")}
               >
-                <span
-                  className="scenario-glider"
-                  aria-hidden="true"
-                  style={{ transform: `translateX(${scenarioIndex * 100}%)` }}
-                />
-                {scenarios.map((scenario) => (
-                  <button
-                    key={scenario.scenarioId}
-                    type="button"
-                    className="scenario-btn"
-                    aria-pressed={scenario.scenarioId === forecast.scenarioId}
-                    onClick={() => setScenarioId(scenario.scenarioId)}
-                  >
-                    {scenario.label}
-                  </button>
-                ))}
-              </div>
+                <Calendar size={16} aria-hidden="true" />
+                Timeline ({entries.length})
+              </button>
+              <button
+                type="button"
+                className="view-btn"
+                aria-pressed={view === "log"}
+                onClick={() => setView("log")}
+              >
+                <Plus size={16} aria-hidden="true" />
+                Log Check-In
+              </button>
             </div>
 
-            <div className="timeline-grid" aria-label="Daily high temperatures">
-              {forecast.days.map((day) => {
-                const ratio = Math.max(
-                  0.12,
-                  Math.min(1, (day.maxC - minTempScale) / (maxTempScale - minTempScale))
-                );
-                return (
-                  <div className="day-cell" key={day.date}>
-                    <span className="day-temp-max">{day.maxC}°C</span>
-                    <div className="bar-track" aria-hidden="true">
-                      <div
-                        className="bar-fill"
-                        data-alert={day.heatAlert}
-                        style={{ height: `${Math.round(ratio * 100)}%` }}
-                      />
+            {statusMessage ? (
+              <div className="toast-inline" role="status" aria-live="polite">
+                {statusMessage}
+              </div>
+            ) : null}
+          </div>
+
+          {view === "log" ? (
+            <section className="log-card" aria-labelledby="log-heading">
+              <h2 id="log-heading">Log a check-in</h2>
+              <p className="log-intro">
+                Record what you noticed in your own words. Entries stay inside this browser.
+              </p>
+
+              <form onSubmit={handleSubmit} noValidate>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="entry-date">Date</label>
+                    <input
+                      id="entry-date"
+                      type="date"
+                      value={date}
+                      onChange={(event) => {
+                        setDate(event.target.value);
+                        if (formError) setFormError("");
+                      }}
+                      required
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="entry-med">
+                      Medication label <span className="optional-note">(optional)</span>
+                    </label>
+                    <input
+                      id="entry-med"
+                      type="text"
+                      placeholder="Example: Morning prescription"
+                      value={medication}
+                      onChange={(event) => setMedication(event.target.value)}
+                    />
+                  </div>
+
+                  <div className="field field-full">
+                    <span className="field-legend">Symptom</span>
+                    <div className="symptom-picker" role="group" aria-label="Common symptoms">
+                      {SYMPTOM_OPTIONS.map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          className="symptom-chip"
+                          aria-pressed={symptom.toLowerCase() === option.toLowerCase()}
+                          onClick={() => {
+                            setSymptom(option);
+                            if (formError) setFormError("");
+                          }}
+                        >
+                          {option}
+                        </button>
+                      ))}
                     </div>
-                    <span className="day-label">{day.label}</span>
-                    <span className="day-alert-tag" data-alert={day.heatAlert}>
-                      {day.heatAlert === "none" ? "Baseline" : day.heatAlert}
+                    <label htmlFor="entry-symptom" className="sr-only">
+                      Or type a symptom
+                    </label>
+                    <input
+                      id="entry-symptom"
+                      type="text"
+                      placeholder="Or type another symptom"
+                      value={symptom}
+                      onChange={(event) => {
+                        setSymptom(event.target.value);
+                        if (formError) setFormError("");
+                      }}
+                    />
+                  </div>
+
+                  <div className="field field-full">
+                    <span className="field-legend">How strong did it feel?</span>
+                    <div className="intensity-row" role="group" aria-label="Observation intensity">
+                      {INTENSITY_LEVELS.map((level) => (
+                        <button
+                          key={level}
+                          type="button"
+                          className="intensity-btn"
+                          data-level={level}
+                          aria-pressed={intensity === level}
+                          onClick={() => setIntensity(level)}
+                        >
+                          {level}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field field-full">
+                    <label htmlFor="entry-note">
+                      Note <span className="optional-note">(optional)</span>
+                    </label>
+                    <textarea
+                      id="entry-note"
+                      placeholder="Time of day, meals, sleep, or anything you want to remember for your appointment."
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {formError ? (
+                  <p className="form-error" role="alert">
+                    {formError}
+                  </p>
+                ) : null}
+
+                <div className="form-actions">
+                  <button type="submit" className="btn-primary">
+                    Save Check-In
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setView("timeline")}
+                  >
+                    Back to Timeline
+                  </button>
+                </div>
+              </form>
+            </section>
+          ) : (
+            <section className="workspace-grid" aria-labelledby="timeline-heading">
+              <div>
+                <div className="timeline-controls">
+                  <div>
+                    <h2 id="timeline-heading" className="section-heading">
+                      Chronological Timeline
+                    </h2>
+                    <p className="section-meta" aria-live="polite">
+                      {filteredAndSorted.length === 0
+                        ? "No entries match this view"
+                        : `${pluralize(filteredAndSorted.length, "entry", "entries")}${
+                            dateRange
+                              ? ` from ${formatReadableDate(dateRange.start)} to ${formatReadableDate(dateRange.end)}`
+                              : ""
+                          }`}
+                    </p>
+                  </div>
+
+                  {entries.length > 1 ? (
+                    <button type="button" className="sort-btn" onClick={toggleSort}>
+                      <ArrowUpDown size={14} aria-hidden="true" />
+                      {sortDirection === "asc" ? "Oldest first" : "Newest first"}
+                    </button>
+                  ) : null}
+                </div>
+
+                {uniqueSymptoms.length > 0 ? (
+                  <div className="filter-chips" role="group" aria-label="Filter by symptom">
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      aria-pressed={selectedSymptom === "ALL"}
+                      onClick={() => setSelectedSymptom("ALL")}
+                    >
+                      All ({entries.length})
+                    </button>
+                    {uniqueSymptoms.map((name) => {
+                      const count = symptomSummary.find((s) => s.symptom === name)?.count ?? 0;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          className="chip-btn"
+                          aria-pressed={selectedSymptom === name}
+                          onClick={() => setSelectedSymptom(name)}
+                        >
+                          {name} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {activeSummary ? (
+                  <div className="first-logged-banner">
+                    <strong>
+                      First logged mention of {activeSummary.symptom} ({pluralize(activeSummary.count, "entry", "entries")})
+                    </strong>
+                    <span className="first-logged-date">
+                      {formatReadableDate(activeSummary.firstDate)}
                     </span>
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                ) : null}
 
-          <section className="workspace-grid" aria-labelledby="queue-heading">
-            <div>
-              <div className="queue-header">
-                <div>
-                  <h2 id="queue-heading" className="section-label">
-                    Review Queue
-                  </h2>
-                  <p className="forecast-meta" aria-live="polite">
-                    {activeCases.length} triggered for {forecast.label}, {markedActiveCases.length}{" "}
-                    marked for follow-up
-                  </p>
-                </div>
+                {filteredAndSorted.length === 0 ? (
+                  <div className="empty-state">
+                    <h3>No check-ins recorded yet</h3>
+                    <p>
+                      Start logging daily observations to build a timeline for your next
+                      appointment, or load the fictional sample entries to explore how filtering and
+                      printing work.
+                    </p>
+                    <div className="empty-actions">
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => setView("log")}
+                      >
+                        Log First Check-In
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={handleLoadSamples}
+                      >
+                        <RotateCcw size={15} aria-hidden="true" />
+                        Load Sample Entries
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="timeline-list">
+                    {filteredAndSorted.map((entry) => {
+                      const isFirstForSymptom =
+                        firstMentionBySymptom.get(entry.symptom.toLowerCase()) === entry.id;
+                      const highlightFirst = selectedSymptom !== "ALL" && isFirstForSymptom;
 
-                <div className="filter-row" role="group" aria-label="Queue filter">
-                  <button
-                    type="button"
-                    className="filter-btn"
-                    aria-pressed={filter === "all"}
-                    onClick={() => setFilter("all")}
-                  >
-                    All Active ({activeCases.length})
-                  </button>
-                  <button
-                    type="button"
-                    className="filter-btn"
-                    aria-pressed={filter === "marked"}
-                    onClick={() => setFilter("marked")}
-                  >
-                    Marked ({markedActiveCases.length})
-                  </button>
-                </div>
+                      return (
+                        <article
+                          className={`entry-row${highlightFirst ? " is-first" : ""}`}
+                          key={entry.id}
+                        >
+                          <div className="entry-date">{formatReadableDate(entry.date)}</div>
+
+                          <div className="entry-body">
+                            <div className="entry-head">
+                              <h3 className="entry-symptom">{entry.symptom}</h3>
+                              <span className="intensity-badge" data-level={entry.intensity}>
+                                {entry.intensity}
+                              </span>
+                              {highlightFirst ? (
+                                <span className="first-badge">First logged</span>
+                              ) : null}
+                            </div>
+                            {entry.medication ? (
+                              <p className="entry-med">{entry.medication}</p>
+                            ) : null}
+                            {entry.note ? <p className="entry-note">{entry.note}</p> : null}
+                          </div>
+
+                          <button
+                            type="button"
+                            className="remove-btn"
+                            aria-label={`Remove ${entry.symptom} entry from ${formatReadableDate(entry.date)}`}
+                            onClick={() => handleDelete(entry.id)}
+                          >
+                            <Trash2 size={16} aria-hidden="true" />
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {visibleCases.length === 0 ? (
-                <div className="empty-state">
-                  <h3>
-                    {activeCases.length === 0
-                      ? "No heat-triggered review tasks for this forecast"
-                      : "No active cases are marked for follow-up yet"}
-                  </h3>
-                  <p>
-                    {activeCases.length === 0
-                      ? "The selected sample forecast stays within baseline temperatures. Switch to Heat Advisory or Extreme Heat to populate the pre-heatwave review queue."
-                      : "Switch back to All Active and mark synthetic cases to add them to your printable pharmacist checklist."}
-                  </p>
-                  {activeCases.length === 0 ? (
+              <aside className="summary-panel" aria-labelledby="summary-heading">
+                <h2 id="summary-heading">Appointment Summary</h2>
+                <p className="summary-sub">
+                  {symptomSummary.length === 0
+                    ? "Symptom counts and first logged dates will appear here."
+                    : "Select a symptom to jump to its timeline and first logged date."}
+                </p>
+
+                {symptomSummary.length > 0 ? (
+                  <ul className="summary-list">
+                    {symptomSummary.map((item) => (
+                      <li key={item.symptom}>
+                        <button
+                          type="button"
+                          className="summary-item"
+                          aria-pressed={selectedSymptom === item.symptom}
+                          onClick={() =>
+                            setSelectedSymptom((prev) =>
+                              prev === item.symptom ? "ALL" : item.symptom
+                            )
+                          }
+                        >
+                          <span>
+                            <span className="summary-name">{item.symptom}</span>
+                            <span className="summary-first">
+                              First: {formatReadableDate(item.firstDate)}
+                            </span>
+                          </span>
+                          <span className="summary-count">{item.count}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                <div className="summary-actions">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handlePrint}
+                    disabled={entries.length === 0}
+                  >
+                    <Printer size={16} aria-hidden="true" />
+                    Print Care-Team Summary
+                  </button>
+                  {entries.length > 0 ? (
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={() => setScenarioId(scenarios[1]?.scenarioId ?? "heatwave-advisory")}
+                      onClick={handleClearAll}
                     >
-                      Preview Heat Advisory
+                      Clear Entries
                     </button>
                   ) : (
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={() => setFilter("all")}
+                      onClick={handleLoadSamples}
                     >
-                      Show All Active
+                      Load Sample Entries
                     </button>
                   )}
                 </div>
-              ) : (
-                <div className="queue-list">
-                  {visibleCases.map((item, idx) => {
-                    const isMarked = markedIds.has(item.id);
-                    const hasSource = Boolean(sources[item.sourceId]);
-                    return (
-                      <article
-                        className="case-row"
-                        key={`${forecast.scenarioId}-${item.id}`}
-                        style={{ animationDelay: `${Math.min(idx, 6) * 30}ms` }}
-                      >
-                        <div>
-                          <div className="case-meta-line">
-                            <span className="case-ref">{item.refCode}</span>
-                            <span className="level-tag" data-level={item.triggerLevel}>
-                              {item.triggerLevel}
-                            </span>
-                            <span className="case-age">{item.ageBand}</span>
-                          </div>
-                          <h3 className="case-title">{item.medication}</h3>
-                          <p className="case-prompt">{item.reviewPrompt}</p>
-                        </div>
-
-                        <div className="case-actions">
-                          <button
-                            type="button"
-                            className="mark-btn"
-                            aria-pressed={isMarked}
-                            onClick={() => toggleMark(item.id)}
-                          >
-                            <svg
-                              className="check-icon"
-                              viewBox="0 0 20 20"
-                              fill="none"
-                              aria-hidden="true"
-                            >
-                              <rect
-                                x="2"
-                                y="2"
-                                width="16"
-                                height="16"
-                                rx="3"
-                                stroke="currentColor"
-                                strokeWidth="1.6"
-                              />
-                              <path
-                                className="check-path"
-                                d="M5.5 10.3L8.6 13.4L14.5 7.2"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                            {isMarked ? "Marked" : "Mark for Follow-Up"}
-                          </button>
-
-                          {hasSource ? (
-                            <button
-                              type="button"
-                              className="source-link-btn"
-                              onClick={(event) => openSource(item.sourceId, event)}
-                            >
-                              <BookOpen size={14} aria-hidden="true" />
-                              View Source
-                            </button>
-                          ) : null}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <aside className="checklist-panel" aria-labelledby="checklist-heading">
-              <h2 id="checklist-heading">Follow-Up Checklist</h2>
-              <p className="checklist-sub">
-                {markedActiveCases.length === 0
-                  ? "Mark cases from the queue to assemble a printable pre-heatwave checklist."
-                  : `${markedActiveCases.length} case${markedActiveCases.length === 1 ? "" : "s"} queued for ${forecast.label}.`}
-              </p>
-
-              {markedActiveCases.length > 0 ? (
-                <ul className="checklist-items">
-                  {markedActiveCases.map((item) => (
-                    <li key={item.id}>
-                      <span className="checklist-ref">
-                        {item.refCode}: {item.medication}
-                      </span>
-                      {item.checklistItem}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={handlePrint}
-                disabled={markedActiveCases.length === 0}
-              >
-                <Printer size={16} aria-hidden="true" />
-                Print Action Sheet
-              </button>
-
-              {markedIds.size > 0 ? (
-                <button
-                  type="button"
-                  className="btn-secondary checklist-clear"
-                  onClick={clearMarked}
-                >
-                  Clear Selections
-                </button>
-              ) : null}
-            </aside>
-          </section>
+              </aside>
+            </section>
+          )}
         </main>
 
         <footer className="site-footer">
-          <strong>Prototype scope:</strong> HeatRx uses labeled sample forecasts and synthetic
-          cases to demonstrate how heatwave alerts can organize pharmacist review tasks. It does not
-          calculate patient-specific risk scores, storage thresholds, or medication changes. Always
-          rely on clinical judgment and official product labeling.
+          <strong>Important note:</strong> SideNote stores personal observations inside this
+          browser only. It does not determine what caused a symptom, diagnose a condition, or give
+          medication advice. Share your timeline with a qualified clinician before changing any
+          treatment.
         </footer>
       </div>
 
-      {activeSource ? (
-        <div
-          className="drawer-backdrop no-print"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="drawer-title"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              closeSource();
-            }
-          }}
-        >
-          <div className="drawer-panel">
-            <div className="drawer-top">
-              <div>
-                <span className="drawer-org">{activeSource.org} Reference</span>
-                <h2 id="drawer-title" className="drawer-title">
-                  {activeSource.title}
-                </h2>
-              </div>
-              <button
-                ref={closeButtonRef}
-                type="button"
-                className="icon-btn"
-                aria-label="Close source panel"
-                onClick={closeSource}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <p>{activeSource.summary}</p>
-
-            <div className="drawer-note">
-              <strong>Review note:</strong> {activeSource.reviewNote}
-            </div>
-
-            <a
-              className="drawer-link"
-              href={activeSource.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open Official Source
-              <ExternalLink size={16} aria-hidden="true" />
-            </a>
-          </div>
-        </div>
-      ) : null}
-
-      <section className="print-only" aria-label="Printable Pre-Heatwave Action Checklist">
+      <section className="print-only" aria-label="Printable Care-Team Summary">
         <div className="print-header">
-          <h1>HeatRx: Pre-Heatwave Pharmacist Review Checklist</h1>
-          <p>
-            <strong>Scenario:</strong> {forecast.label} ({forecast.cityLabel}), sample forecast
-          </p>
-          <p>
-            <strong>Cases selected:</strong> {markedActiveCases.length} synthetic case
-            {markedActiveCases.length === 1 ? "" : "s"}
-          </p>
+          <h1>SideNote: Medication Observation Summary</h1>
+          {dateRange ? (
+            <p>
+              <strong>Date range:</strong> {formatReadableDate(dateRange.start)} to{" "}
+              {formatReadableDate(dateRange.end)} ({pluralize(entries.length, "entry", "entries")})
+            </p>
+          ) : null}
+          {hasSampleEntries ? (
+            <p>
+              <strong>Note:</strong> Includes fictional sample entries for demonstration.
+            </p>
+          ) : null}
         </div>
 
-        <ul className="print-list">
-          {markedActiveCases.map((item) => (
-            <li className="print-item" key={item.id}>
-              <div className="print-box" />
-              <div>
-                <h3>
-                  {item.refCode}: {item.medication} (
-                  {item.triggerLevel.charAt(0).toUpperCase() + item.triggerLevel.slice(1)})
-                </h3>
-                <p>{item.checklistItem}</p>
-                <p>Review prompt: {item.reviewPrompt}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <h2 className="print-section-title">Symptom Overview</h2>
+        <table className="print-table">
+          <thead>
+            <tr>
+              <th>Symptom</th>
+              <th>Count</th>
+              <th>First logged</th>
+              <th>Latest logged</th>
+            </tr>
+          </thead>
+          <tbody>
+            {symptomSummary.map((item) => (
+              <tr key={item.symptom}>
+                <td>{item.symptom}</td>
+                <td>{item.count}</td>
+                <td>{formatReadableDate(item.firstDate)}</td>
+                <td>{formatReadableDate(item.latestDate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
-        {citedSources.length > 0 ? (
-          <div className="print-sources">
-            <strong>Supporting Guidance Sources</strong>
-            <ul>
-              {citedSources.map((source) => (
-                <li key={source.id}>
-                  {source.org}: {source.title} ({source.url})
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <h2 className="print-section-title">Dated Observations</h2>
+        <table className="print-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Symptom</th>
+              <th>Intensity</th>
+              <th>Medication label</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sortEntriesChronological(entries, "asc").map((entry) => (
+              <tr key={entry.id}>
+                <td>{formatReadableDate(entry.date)}</td>
+                <td>{entry.symptom}</td>
+                <td>{entry.intensity}</td>
+                <td>{entry.medication || "Not noted"}</td>
+                <td>{entry.note || "No note"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
         <p className="print-disclaimer">
-          Synthetic demo checklist. Forecast triggers review tasks only and does not provide
-          patient-specific risk scoring, storage thresholds, or medication-change instructions.
+          This summary lists personal observations recorded by the user. It does not determine
+          causation or provide medical advice.
         </p>
       </section>
     </>
